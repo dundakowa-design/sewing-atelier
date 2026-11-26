@@ -16,3 +16,4 @@ __pycache__/
 # Локальные агентские инструменты (Claude Code, установленные Agent Skills)
 .agents/
 .claude/
+albato.xodt
