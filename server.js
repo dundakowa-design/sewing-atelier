@@ -118,3 +118,40 @@ server.listen(port, host, () => {
   console.log(`API запущен на http://${host}:${port} (/api/submit, /api/bot)`);
   console.log(`Telegram API: ${process.env.TELEGRAM_API_BASE || "https://api.telegram.org (TELEGRAM_API_BASE не задан!)"}`);
 });
+
+
+// Опрос Telegram (polling) через настроенный Cloudflare Worker
+async function startTelegramPolling() {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const apiBase = (process.env.TELEGRAM_API_BASE || "https://telegram.org").replace(/\/+$/, "");
+  if (!token) return;
+  try {
+    await fetch(`${apiBase}/bot${token}/deleteWebhook`);
+  } catch (e) {
+    console.warn("Не удалось сбросить webhook:", e.message);
+  }
+  let offset = 0;
+  console.log("Запущен polling для Telegram-бота ателье через", apiBase);
+  while (true) {
+    try {
+      const resp = await fetch(`${apiBase}/bot${token}/getUpdates?timeout=20&offset=${offset}`);
+      const data = await resp.json();
+      if (data.ok && Array.isArray(data.result)) {
+        for (const update of data.result) {
+          offset = update.update_id + 1;
+          const fakeReq = { method: "POST", body: update, headers: {} };
+          const fakeRes = withResponseHelpers({
+            statusCode: 200,
+            headersSent: false,
+            setHeader() {},
+            end() { this.headersSent = true; }
+          });
+          await routes["/api/bot"](fakeReq, fakeRes);
+        }
+      }
+    } catch (err) {
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+startTelegramPolling();
